@@ -116,7 +116,7 @@ orb.moveTo(citation, { place: 'under', size: 13, along: 0.5 });
 orb.moveTo(null); // back to its place in the page
 ```
 
-### Size and colour
+### Size
 
 Set the size with CSS. The default is 28px.
 
@@ -124,11 +124,28 @@ Set the size with CSS. The default is 28px.
 proof-orb { width: 48px; height: 48px; }
 ```
 
-Each palette takes four colours, from the shaded side to the lit side. Palettes you leave out keep their defaults.
+### Colour themes
+
+![The four built-in themes in six states](assets/themes.png)
+
+```html
+<proof-orb theme="forest"></proof-orb>
+```
+
+`mint` is the default. `forest`, `violet` and `graphite` are built in. Add your own with one colour per palette, and the shades are worked out for you:
 
 ```js
-orb.palettes = { idle: ['#5B2A86', '#8E4EC6', '#C9A2F0', '#FBF5FF'] };
+import { defineTheme } from 'proof-orb';
+
+defineTheme('brand', { working: '#5B4BD6', verified: '#19B88A' });
 ```
+
+- The palettes are `idle`, `working`, `verified`, `warning` and `error`. The ones you leave out come from `mint`.
+- For full control, give four colours from the shaded side to the lit side: `idle: ['#A89A78', '#D2C7AB', '#EFE9DA', '#FFFFFF']`.
+- Defining a name again replaces it, and orbs on the page change at once.
+- To change one orb only, set `orb.palettes = { working: '#5B4BD6' }`.
+
+`defineTheme` prints a warning, and returns it, when two states look alike, also as seen by people who cannot tell red from green. `checkTheme(palettes)` runs the same check without adding the theme. It catches clear mistakes, but look at the result yourself as well.
 
 ### Next.js and other server rendering
 
@@ -155,7 +172,7 @@ declare module 'react' {
 These are the design decisions behind it. They are useful even if you draw your own orb.
 
 1. **Full mint is a claim, so the orb never makes it on its own.** While `working`, mint stops at 60% even when `progress` is 1. Only `state="verified"` fills it. The orb does no checking; it shows what your code found.
-2. **Idle must not look verified.** If you change the idle colours, keep them away from mint.
+2. **Idle must not look verified.** Whatever your brand colours are, keep the verified colour for verified answers. `checkTheme` looks for this.
 3. **Amber and red mean different things.** Amber: there is an answer, check it yourself. Red: there is no complete answer, try again.
 4. **Never rely on colour alone.** Warning is also hollow and error is also motionless, but always put the status in words next to the orb.
 5. **Move without bouncing.** The orb glides, stretches a little and settles. It never jumps for attention while someone is reading.

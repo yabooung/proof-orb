@@ -23,6 +23,12 @@ button{font:inherit;color:inherit;cursor:pointer}button:focus-visible{outline:2p
 .stage{position:relative;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px}
 .chat,.source{border:1px solid var(--line);border-radius:16px;background:var(--card);padding:24px}
 .chat{display:flex;flex-direction:column;min-height:480px;position:static}
+.themes{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}
+.themes button{display:flex;align-items:center;gap:8px;min-height:48px;padding:0 18px 0 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.themes button[aria-pressed=true]{border-color:var(--blue);color:var(--blue);font-weight:700}
+.own{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center}.own label{display:flex;align-items:center;gap:10px}
+.own input{width:48px;height:40px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer}
+#problems{color:var(--warn);min-height:1.65em}
 .fade{transition:opacity .4s}.off{opacity:0;pointer-events:none}
 .talk{position:relative;flex:1}
 .hello{position:absolute;inset:36px 0 auto;text-align:center}.hello i{display:block;width:88px;height:88px;margin:0 auto 34px}.hello b{font-size:24px}
@@ -79,6 +85,17 @@ pre{margin:16px 0 0;padding:18px 20px;border-radius:14px;background:var(--card);
 <h2>Six states</h2>
 <ul class="states" id="states"></ul>
 
+<h2>Colour themes</h2>
+<p class="sub">Pick one, or mix your own. The orbs above change too.</p>
+<div class="themes" id="themes"></div>
+<div class="own" id="own">
+  <label><input type="color" data-name="idle" value="#D9C7B0">Idle</label>
+  <label><input type="color" data-name="working" value="#7A4FD0">Working</label>
+  <label><input type="color" data-name="verified" value="#35B57A">Verified</label>
+</div>
+<p id="problems" role="status"></p>
+<pre id="code"></pre>
+
 <h2>Use it</h2>
 <pre>&lt;script type="module" src="proof-orb.js"&gt;&lt;/script&gt;
 
@@ -86,12 +103,28 @@ pre{margin:16px 0 0;padding:18px 20px;border-radius:14px;background:var(--card);
 </main>
 
 <script type="module">
-import { STATES } from './src/proof-orb.js';
+import { STATES, checkTheme, defineTheme, themeNames } from './src/proof-orb.js';
 import { AnswerFlow } from './src/flow.js';
 const $ = (id) => document.getElementById(id);
 
 $('states').innerHTML = Object.entries(STATES).map(([state, text]) =>
   `<li><proof-orb state="${state}"${state === 'working' ? ' progress="0.5"' : ''}></proof-orb><b>${state}</b><span>${text}</span></li>`).join('');
+
+const own = () => Object.fromEntries([...$('own').querySelectorAll('input')].map((i) => [i.dataset.name, i.value.toUpperCase()]));
+const themeList = [...themeNames(), 'mine'];
+defineTheme('mine', own());
+$('themes').innerHTML = themeList.map((t) => `<button type="button" data-theme="${t}"><proof-orb theme="${t}" state="working" progress="0.6"></proof-orb>${t === 'mine' ? 'your own' : t}</button>`).join('');
+function useTheme(name) {
+  for (const b of $('themes').children) b.setAttribute('aria-pressed', b.dataset.theme === name);
+  for (const o of [$('orb'), ...$('states').querySelectorAll('proof-orb')]) o.theme = name;
+  $('problems').textContent = name === 'mine' ? checkTheme(own()).join(' ') : '';
+  $('code').textContent = name === 'mine'
+    ? `defineTheme('mine', ${JSON.stringify(own(), null, 2).replace(/"(\w+)":/g, '$1:').replace(/"/g, "'")});\n\n<proof-orb theme="mine"></proof-orb>`
+    : `<proof-orb theme="${name}"></proof-orb>`;
+}
+$('themes').onclick = (e) => { const b = e.target.closest('button'); if (b) useTheme(b.dataset.theme); };
+$('own').oninput = () => { defineTheme('mine', own()); useTheme('mine'); };
+useTheme('mint');
 
 const RULES = [
   { name: 'Rule 4', title: 'Renewals', text: 'A loan may be renewed once. <mark>A renewal adds three weeks.</mark> It starts on the day the loan would have ended.' },
