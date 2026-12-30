@@ -1,7 +1,8 @@
 export type OrbState = 'idle' | 'working' | 'waiting' | 'verified' | 'warning' | 'error';
 export type PaletteName = 'idle' | 'working' | 'verified' | 'warning' | 'error';
-/** Four '#RRGGBB' colours, from the shaded side to the lit side. */
-export type Palette = [string, string, string, string];
+/** One '#RRGGBB' colour, or four from the shaded side to the lit side. */
+export type Palette = string | [string, string, string, string];
+export type Palettes = Partial<Record<PaletteName, Palette>>;
 
 export interface OrbTarget {
   palette: PaletteName;
@@ -14,7 +15,11 @@ export interface OrbTarget {
 }
 
 export const STATES: Readonly<Record<OrbState, string>>;
-export const PALETTES: Readonly<Record<PaletteName, string[]>>;
+export function themeNames(): string[];
+/** Adds or replaces a theme. Returns states that could be mistaken for each other. */
+export function defineTheme(name: string, palettes: Palettes): string[];
+export function checkTheme(palettes: Palettes): string[];
+export function shadesOf(hex: string): number[][];
 export function parseProgress(value: string | null): number;
 export function breathAt(phase: number): number;
 export function targetFor(state: string, progress?: number, diameter?: number, quiet?: boolean): OrbTarget;
@@ -39,7 +44,10 @@ export class ProofOrb extends HTMLElement {
   progress: number;
   quiet: boolean;
   label: string;
-  set palettes(value: Partial<Record<PaletteName, Palette>>);
+  /** 'mint', 'forest', 'violet', 'graphite', or a name given to defineTheme(). */
+  theme: string;
+  set palettes(value: Palettes);
+  readonly tint: string;
   pulse(): void;
   moveTo(target: Element | null, options?: MoveOptions): void;
 }

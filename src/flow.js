@@ -42,9 +42,9 @@ export class AnswerFlow {
    * home    where the orb sits while searching, e.g. an empty 28px box before the status
    * answer  the element the answer is written into
    * status  optional element for the status text; give it role="status"
-   * mark    colour used to highlight a confirmed passage
+   * mark    colour used to highlight a confirmed passage; follows the orb's theme unless given
    */
-  constructor({ orb, home, answer, status, mark = 'rgba(82,245,204,.38)' }) {
+  constructor({ orb, home, answer, status, mark }) {
     Object.assign(this, { orb, home, answer, status, mark });
     this._run = 0;
     this._reset();
@@ -147,7 +147,8 @@ export class AnswerFlow {
       if (run !== this._run) return;
       slide(ok ? k : 0.45 * k);
       if (ok && highlight) {
-        highlight.style.background = `linear-gradient(${this.mark},${this.mark}) no-repeat 0 0 / ${k * 100}% 100%`;
+        const mark = this.mark ?? this.orb.tint;
+        highlight.style.background = `linear-gradient(${mark},${mark}) no-repeat 0 0 / ${k * 100}% 100%`;
       }
     };
     if (calm()) paint(1);

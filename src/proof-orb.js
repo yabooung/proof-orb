@@ -16,18 +16,6 @@ export const STATES = Object.freeze({
   error: 'Stopped by an error',
 });
 
-/**
- * Four colours per palette, from the shaded side to the lit side.
- * Idle is pale on purpose: an orb that claims nothing must not look verified.
- */
-export const PALETTES = Object.freeze({
-  idle: ['#5B6FDB', '#86AEF2', '#C3DEFF', '#FFFFFF'],
-  working: ['#0838B3', '#0D5CE6', '#3891FF', '#9ED1FF'],
-  verified: ['#059E99', '#12D1B3', '#52F5CC', '#F5FFF2'],
-  warning: ['#BD6100', '#F08F0A', '#FFC238', '#FFEB9E'],
-  error: ['#990D12', '#D42621', '#F5574D', '#FFB8AB'],
-});
-
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const mix = (a, b, k) => a + (b - a) * k;
 
@@ -72,6 +60,8 @@ export function targetFor(state, progress = 0, diameter = 28, quiet = false) {
   }
 }
 
+/* ── Colour themes ───────────────────────────────────────────────────────── */
+
 /** '#RRGGBB' to three numbers from 0 to 1. */
 export function parseHex(hex) {
   const m = /^#([0-9a-f]{6})$/i.exec(hex);
@@ -79,18 +69,121 @@ export function parseHex(hex) {
   return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255);
 }
 
+// OKLab: a colour space where equal steps look about equally large.
+const toLinear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const toGamma = (v) => clamp(v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+
+function linearToLab([r, g, b]) {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+function labToRgb([L, a, b]) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ].map((v) => toGamma(Math.max(0, v)));
+}
+
+/** Make the four shades of a palette from one colour, which becomes the second. */
+export function shadesOf(hex) {
+  const rgb = parseHex(hex);
+  const [L, a, b] = linearToLab(rgb.map(toLinear));
+  const shade = (lift, strength) => labToRgb([clamp(L + lift, Math.min(L, 0.2), 0.98), a * strength, b * strength]);
+  return [shade(-0.13, 1), rgb, shade(0.12, 0.85), shade(0.26, 0.4)];
+}
+
+const PALETTE_NAMES = ['idle', 'working', 'verified', 'warning', 'error'];
+
 function parsePalettes(palettes) {
   return Object.fromEntries(
     Object.entries(palettes).map(([name, colours]) => {
-      if (!(name in PALETTES)) throw new TypeError(`proof-orb: unknown palette "${name}"`);
+      if (!PALETTE_NAMES.includes(name)) throw new TypeError(`proof-orb: unknown palette "${name}"`);
+      if (typeof colours === 'string') return [name, shadesOf(colours)];
       if (!Array.isArray(colours) || colours.length !== 4) {
-        throw new TypeError(`proof-orb: palette "${name}" needs four colours`);
+        throw new TypeError(`proof-orb: palette "${name}" needs one colour or four`);
       }
       return [name, colours.map(parseHex)];
     }),
   );
 }
-const DEFAULTS = parsePalettes(PALETTES);
+
+const live = new Set(); // orbs that are on the page
+const themes = new Map();
+const DEFAULT_THEME = 'mint';
+
+/** Names of the themes that can be used now, your own included. */
+export const themeNames = () => [...themes.keys()];
+
+/**
+ * Add a colour theme, or replace one. Each palette is one colour, or four from the
+ * shaded side to the lit side. Palettes you leave out come from the default theme.
+ *
+ *   defineTheme('brand', { working: '#5B4BD6', verified: '#19B88A' });
+ *
+ * Returns the problems found by checkTheme() and prints them as warnings.
+ */
+export function defineTheme(name, palettes) {
+  const parsed = parsePalettes(palettes);
+  const problems = checkTheme(palettes);
+  for (const p of problems) console.warn(`proof-orb: theme "${name}": ${p}`);
+  themes.set(name, { ...themes.get(DEFAULT_THEME), ...parsed });
+  for (const orb of live) orb._recolour();
+  return problems;
+}
+
+// How green-blind eyes (the most common kind of colour blindness) see linear RGB. Machado et al., 2009.
+const greenBlind = ([r, g, b]) => [
+  0.367322 * r + 0.860646 * g - 0.227968 * b,
+  0.280085 * r + 0.672501 * g + 0.047413 * b,
+  -0.01182 * r + 0.04294 * g + 0.968881 * b,
+].map((v) => Math.max(0, v));
+
+/** Colours closer than this are hard to tell apart on a small orb. */
+const TOO_CLOSE = 0.1;
+
+/**
+ * Find states that could be mistaken for each other. Returns a list of sentences,
+ * empty when all is well. Warning is hollow, so it is compared in full colour only.
+ */
+export function checkTheme(palettes) {
+  const all = { ...themes.get(DEFAULT_THEME), ...parsePalettes(palettes) };
+  const middle = (name, see = (c) => c) => {
+    const labs = [1, 2].map((i) => linearToLab(see(all[name][i].map(toLinear))));
+    return labs[0].map((v, i) => (v + labs[1][i]) / 2);
+  };
+  const apart = (a, b, see) => Math.hypot(...middle(a, see).map((v, i) => v - middle(b, see)[i]));
+  const problems = [];
+  for (const [a, b] of [['idle', 'verified'], ['working', 'verified'], ['error', 'verified'], ['warning', 'verified'], ['error', 'warning'], ['error', 'working'], ['warning', 'working']]) {
+    if (apart(a, b) < TOO_CLOSE) problems.push(`"${a}" and "${b}" look alike.`);
+    else if (a !== 'warning' && b !== 'warning' && apart(a, b, greenBlind) < TOO_CLOSE) {
+      problems.push(`"${a}" and "${b}" look alike to people who cannot tell red from green.`);
+    }
+  }
+  return problems;
+}
+
+// Idle is pale on purpose: an orb that claims nothing must not look verified.
+themes.set(DEFAULT_THEME, parsePalettes({
+  idle: ['#5565D6', '#7F9FF0', '#BAD0FF', '#FFFFFF'],
+  working: ['#0838B3', '#0D5CE6', '#3891FF', '#9ED1FF'],
+  verified: ['#059E99', '#12D1B3', '#52F5CC', '#F5FFF2'],
+  warning: ['#BD6100', '#F08F0A', '#FFC238', '#FFEB9E'],
+  error: ['#990D12', '#D42621', '#F5574D', '#FFB8AB'],
+}));
+defineTheme('forest', { idle: ['#A89A78', '#D2C7AB', '#EFE9DA', '#FFFFFF'], working: '#3F6F9E', verified: '#35A873', error: '#B83227' });
+defineTheme('violet', { idle: ['#9C8AD8', '#C4B6F0', '#E6DEFF', '#FFFFFF'], working: '#6B3FD4', verified: '#4FC06A' });
+defineTheme('graphite', { idle: ['#9AA3B0', '#C5CCD6', '#E6EAF0', '#FFFFFF'], working: '#566173', verified: '#1FC492' });
 
 /* ── Drawing ─────────────────────────────────────────────────────────────── */
 
@@ -220,7 +313,6 @@ function paintPlain(ctx, r, look) {
 
 /* ── One shared animation loop ───────────────────────────────────────────── */
 
-const live = new Set();
 let running = false;
 let last = 0;
 let calmQuery;
@@ -302,7 +394,7 @@ let sheet;
 const Base = globalThis.HTMLElement ?? class {}; // lets servers import this file
 
 export class ProofOrb extends Base {
-  static observedAttributes = ['state', 'progress', 'quiet', 'label'];
+  static observedAttributes = ['state', 'progress', 'theme', 'quiet', 'label'];
 
   constructor() {
     super();
@@ -318,7 +410,8 @@ export class ProofOrb extends Base {
     root.adoptedStyleSheets = [sheet];
     this._canvas = root.appendChild(document.createElement('canvas'));
     this._ctx = this._canvas.getContext('2d');
-    this._palettes = DEFAULTS;
+    this._own = {}; // palettes set on this orb only
+    this._palettes = null; // worked out from the theme when needed
     this._seen = false;
     this._awake = false;
     this._now = null; // what is on screen; null until the first frame
@@ -362,9 +455,35 @@ export class ProofOrb extends Base {
     this.setAttribute('label', v);
   }
 
-  /** Replace some colours: orb.palettes = { working: ['#…', '#…', '#…', '#…'] } */
+  /** Name of a built-in theme or one added with defineTheme(). */
+  get theme() {
+    return this.getAttribute('theme') ?? DEFAULT_THEME;
+  }
+  set theme(v) {
+    this.setAttribute('theme', v);
+  }
+
+  /** Change some colours of this orb only: orb.palettes = { working: '#5B4BD6' } */
   set palettes(v) {
-    this._palettes = { ...DEFAULTS, ...parsePalettes(v) };
+    this._own = parsePalettes(v);
+    this._recolour();
+  }
+
+  /** A see-through version of the verified colour, for marking text. */
+  get tint() {
+    return css(this._colours().verified[2], 0.38);
+  }
+
+  _colours() {
+    if (!this._palettes) {
+      if (!themes.has(this.theme)) console.warn(`proof-orb: unknown theme "${this.theme}". Use one of: ${themeNames().join(', ')}, or add it with defineTheme().`);
+      this._palettes = { ...(themes.get(this.theme) ?? themes.get(DEFAULT_THEME)), ...this._own };
+    }
+    return this._palettes;
+  }
+
+  _recolour() {
+    this._palettes = null;
     this._wake();
   }
 
@@ -453,6 +572,7 @@ export class ProofOrb extends Base {
       console.warn(`proof-orb: unknown state "${after}". Use one of: ${Object.keys(STATES).join(', ')}.`);
     }
     this._describe();
+    if (name === 'theme') this._palettes = null;
     if (name === 'progress' && parseProgress(after) > parseProgress(before)) this.pulse();
     if (name === 'state' && after === 'verified') this.pulse();
     this._wake();
@@ -480,7 +600,7 @@ export class ProofOrb extends Base {
     const diameter = trip ? size : size * 0.86;
     const goal = targetFor(this.state, this.progress, diameter, this.quiet);
     const moving = trip && this._travel(trip, dt, calm, goal);
-    const colours = this._palettes[goal.palette];
+    const colours = this._colours()[goal.palette];
     const jump = calm || !this._now;
     const now = (this._now ??= { ...goal, base: colours });
     const ease = (rate) => (jump ? 1 : clamp(dt * rate));
@@ -557,7 +677,7 @@ export class ProofOrb extends Base {
     // A shadow below on light pages, a glow around it on dark ones.
     const dark = this._onDark();
     const strength = now.lift * (0.8 + 0.4 * breath);
-    const tint = now.base[1].map((v, i) => mix(v, this._palettes.verified[1][i], now.level) * (dark ? 1 : 0.75));
+    const tint = now.base[1].map((v, i) => mix(v, this._colours().verified[1][i], now.level) * (dark ? 1 : 0.75));
     const drop = dark ? 0 : r * 0.42;
     const reach = r * (dark ? 1.75 : 1.4);
     const g = ctx.createRadialGradient(0, drop, r * 0.3, 0, drop, reach);
@@ -576,7 +696,7 @@ export class ProofOrb extends Base {
     ctx.scale(1 + stretch, 1 - stretch * 0.8);
     ctx.rotate(-angle);
 
-    const look = { lean, base: now.base, done: this._palettes.verified, level: now.level, time: this._time };
+    const look = { lean, base: now.base, done: this._colours().verified, level: now.level, time: this._time };
     if (renderer.paint) renderer.paint(ctx, r, dpr, look);
     else paintPlain(ctx, r, look);
 

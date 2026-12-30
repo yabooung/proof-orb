@@ -1,6 +1,6 @@
 {
   "name": "proof-orb",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A small breathing orb that shows whether an AI answer has been verified. One web component, no dependencies.",
   "keywords": [
     "web-component",

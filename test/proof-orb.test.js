@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STATES, PALETTES, breathAt, parseHex, parseProgress, targetFor } from '../src/proof-orb.js';
+import { STATES, breathAt, checkTheme, defineTheme, parseHex, parseProgress, shadesOf, targetFor, themeNames } from '../src/proof-orb.js';
 
 test('imports on a server, where there is no DOM', () => {
   assert.equal(globalThis.HTMLElement, undefined);
@@ -60,15 +60,55 @@ test('progress text is read safely', () => {
 test('colours are checked', () => {
   assert.deepEqual(parseHex('#FF0000'), [1, 0, 0]);
   for (const bad of ['red', '#FFF', '', undefined]) assert.throws(() => parseHex(bad), TypeError);
-  for (const p of Object.values(PALETTES)) assert.equal(p.map(parseHex).length, 4);
 });
 
-test('idle cannot be mistaken for verified', () => {
-  // Verified leans green and idle leans blue.
-  for (const i of [0, 1, 2]) {
-    const [, g, b] = parseHex(PALETTES.idle[i]);
-    assert.ok(b > g, PALETTES.idle[i]);
-    const [, vg, vb] = parseHex(PALETTES.verified[i]);
-    assert.ok(vg > vb, PALETTES.verified[i]);
+const quietly = (run) => {
+  const { warn } = console;
+  const said = [];
+  console.warn = (m) => said.push(m);
+  try {
+    return [run(), said];
+  } finally {
+    console.warn = warn;
+  }
+};
+
+test('no built-in theme has states that look alike', async () => {
+  // Defining them prints a warning for every problem, so load a fresh copy and listen.
+  const { warn } = console;
+  const said = [];
+  console.warn = (m) => said.push(m);
+  const fresh = await import('../src/proof-orb.js?again');
+  console.warn = warn;
+  assert.deepEqual(said, []);
+  assert.deepEqual(fresh.checkTheme({}), []);
+  assert.deepEqual(themeNames(), ['mint', 'forest', 'violet', 'graphite']);
+});
+
+test('a theme that could mislead is reported', () => {
+  assert.match(checkTheme({ idle: '#12D1B3' }).join(), /"idle" and "verified"/);
+  assert.match(checkTheme({ working: '#13CFB0' }).join(), /"working" and "verified"/);
+  assert.match(checkTheme({ verified: '#7A7A1E', error: '#B0552A' }).join(), /red from green/);
+  const [problems, said] = quietly(() => defineTheme('bad', { idle: '#12D1B3' }));
+  assert.equal(problems.length, 1);
+  assert.equal(said.length, 1);
+});
+
+test('a theme can be made from single colours', () => {
+  const [problems] = quietly(() => defineTheme('brand', { working: '#5B4BD6', verified: '#19B88A' }));
+  assert.deepEqual(problems, []);
+  assert.ok(themeNames().includes('brand'));
+  assert.throws(() => defineTheme('x', { finished: '#FFFFFF' }), /unknown palette/);
+  assert.throws(() => defineTheme('x', { working: ['#FFFFFF'] }), /one colour or four/);
+  assert.ok(!themeNames().includes('x'));
+});
+
+test('shades keep the given colour second and run from dark to light', () => {
+  for (const hex of ['#0D5CE6', '#1D4D3A', '#FFFFFF', '#000000', '#FFD400']) {
+    const shades = shadesOf(hex);
+    assert.deepEqual(shades[1], parseHex(hex));
+    const light = shades.map(([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b);
+    for (let i = 1; i < 4; i++) assert.ok(light[i] >= light[i - 1] - 0.05, `${hex}: ${light}`);
+    assert.ok(shades.flat().every((v) => v >= 0 && v <= 1));
   }
 });
