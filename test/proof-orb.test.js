@@ -39,16 +39,17 @@ test('small orbs breathe deeper, quiet ones shallower', () => {
   assert.ok(targetFor('idle', 0, 20, true).breath < targetFor('idle', 0, 20).breath);
 });
 
-test('a breath is continuous, stays within 0..1 and ends in a rest', () => {
+test('a breath is one even wave with no jump and no rest', () => {
+  assert.equal(breathAt(0), 0);
+  assert.equal(breathAt(0.5), 1);
   let before = breathAt(0);
   for (let i = 1; i <= 1000; i++) {
-    const b = breathAt((i / 1000) % 1);
+    const p = i / 1000, b = breathAt(p % 1);
     assert.ok(b >= 0 && b <= 1);
-    assert.ok(Math.abs(b - before) < 0.01, `jump at ${i}`);
+    assert.ok(Math.abs(b - before) < 0.0032, `jump at ${p}`);
+    assert.ok(Math.abs(b - breathAt(1 - p)) < 1e-9, `uneven at ${p}`);
     before = b;
   }
-  assert.equal(breathAt(0.4), 1);
-  assert.equal(breathAt(0.95), 0);
 });
 
 test('progress text is read safely', () => {

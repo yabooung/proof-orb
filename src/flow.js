@@ -77,7 +77,7 @@ export class AnswerFlow {
     this.say(text);
   }
 
-  /** Something was found: swell once. */
+  /** Something was found: stir the surface once. */
   found(text) {
     this.orb.pulse();
     this.say(text);

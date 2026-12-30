@@ -16,7 +16,7 @@ Most chat interfaces show that the model is busy. Few show whether the answer it
 ## Install
 
 ```sh
-npm install github:yabooung/proof-orb
+npm install proof-orb
 ```
 
 ```js
@@ -52,7 +52,7 @@ Or copy [`src/proof-orb.js`](src/proof-orb.js), and [`src/flow.js`](src/flow.js)
 | `quiet` | Breathes less, for use beside text being read |
 | `label` | Text for screen readers. The default is short and in English |
 
-`orb.pulse()` makes it swell once. Call it when a source is found. Raising `progress` and reaching `verified` do this on their own.
+`orb.pulse()` stirs its surface for a moment without changing its size. Call it when a source is found. Raising `progress` and reaching `verified` do this on their own.
 
 ### With a streaming answer
 
@@ -86,7 +86,7 @@ import { AnswerFlow } from 'proof-orb/flow';
 const flow = new AnswerFlow({ orb, home, answer, status });
 
 flow.start('Searching');                  // blue, beside the status
-flow.found('2 sources found');            // swells once
+flow.found('2 sources found');            // stirs the surface once
 flow.write('You can renew it once ');     // new words fade in, the orb follows them
 flow.write(citation);                     // an element, such as a link reading [1]
 flow.write('.');
@@ -101,7 +101,7 @@ flow.finish({ verified: 'All confirmed', warning: 'Please check the marked sourc
 |---|---|
 | `rest(target, { size })` | Sits large and idle, for example above a greeting |
 | `start(text)` | Empties the answer and begins |
-| `found(text)` | Swells once |
+| `found(text)` | Stirs the surface once |
 | `ask(target, text)`, `resume(text)` | Waits in front of the text box, then goes back to work |
 | `write(piece, into)` | Adds a string or an element. Only new words fade in |
 | `check(citation, { confirmed, progress, highlight, text })` | Slides under the citation. If it is not confirmed, stops halfway and turns amber |
@@ -176,7 +176,7 @@ These are the design decisions behind it. They are useful even if you draw your 
 3. **Amber and red mean different things.** Amber: there is an answer, check it yourself. Red: there is no complete answer, try again.
 4. **Never rely on colour alone.** Warning is also hollow and error is also motionless, but always put the status in words next to the orb.
 5. **Move without bouncing.** The orb glides, stretches a little and settles. It never jumps for attention while someone is reading.
-6. **Breathing is not a sine wave.** In for 40%, out for 50%, rest for 10%. An even rhythm looks mechanical.
+6. **Breathing is even and never jumps.** A rest between breaths, or a sudden swell when something is found, reads as a heartbeat. The size only follows one slow wave.
 7. **Smaller orbs breathe deeper.** A 6% change is visible at 100px and invisible at 20px.
 
 ## Accessibility and performance

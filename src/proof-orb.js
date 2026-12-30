@@ -27,12 +27,10 @@ export function parseProgress(value) {
 
 /**
  * Size of one breath at phase 0..1, returned as 0..1.
- * In for 40%, out more slowly for 50%, then a short rest. An even sine looks mechanical.
+ * Grows and shrinks evenly, with no rest at the end: a pause followed by a quick rise reads as a heartbeat.
  */
 export function breathAt(phase) {
-  if (phase < 0.4) return 0.5 - 0.5 * Math.cos((Math.PI * phase) / 0.4);
-  if (phase < 0.9) return 0.5 + 0.5 * Math.cos((Math.PI * (phase - 0.4)) / 0.5);
-  return 0;
+  return 0.5 - 0.5 * Math.cos(2 * Math.PI * phase);
 }
 
 /**
@@ -43,10 +41,10 @@ export function breathAt(phase) {
 export function targetFor(state, progress = 0, diameter = 28, quiet = false) {
   const small = clamp((72 - diameter) / 48); // small orbs need a deeper breath to be seen
   const deep = quiet ? 0.12 : mix(0.15, 0.26, small);
-  const base = { palette: state, level: 0, breath: deep, seconds: 4.6, flow: 1, hole: 0, lift: 1 };
+  const base = { palette: state, level: 0, breath: deep, seconds: 5.4, flow: 1, hole: 0, lift: 1 };
   switch (state) {
     case 'working':
-      return { ...base, level: progress > 0 ? 0.3 + 0.3 * progress : 0, seconds: 3, flow: 2 };
+      return { ...base, level: progress > 0 ? 0.3 + 0.3 * progress : 0, seconds: 4.4, flow: 2 };
     case 'waiting':
       return { ...base, palette: 'working' };
     case 'verified':
@@ -487,7 +485,7 @@ export class ProofOrb extends Base {
     this._wake();
   }
 
-  /** Swell once and settle back. Call it when something is found. */
+  /** Stir the surface for a moment, without changing size. Call it when something is found. */
   pulse() {
     if (!live.has(this) || isCalm()) return;
     this._pulse = 1;
@@ -606,16 +604,16 @@ export class ProofOrb extends Base {
     const ease = (rate) => (jump ? 1 : clamp(dt * rate));
 
     now.base = now.base.map((c, i) => c.map((v, j) => mix(v, colours[i][j], ease(5))));
-    for (const [key, rate] of [['level', 4], ['breath', 3], ['flow', 2.5], ['hole', 7], ['lift', 5]]) {
+    for (const [key, rate] of [['level', 4], ['breath', 1.2], ['seconds', 1.2], ['flow', 2.5], ['hole', 7], ['lift', 5]]) {
       now[key] = mix(now[key], goal[key], ease(rate));
     }
     this._pulse = calm ? 0 : this._pulse * Math.exp(-dt * 3.4);
     if (!calm) {
-      this._phase = (this._phase + dt / goal.seconds) % 1;
+      this._phase = (this._phase + dt / now.seconds) % 1;
       this._time += dt * (now.flow + 2.6 * this._pulse);
     }
     const breath = calm ? 0.5 : breathAt(this._phase);
-    const swell = 1 + now.breath * (breath - 0.5) + 0.17 * this._pulse;
+    const swell = 1 + now.breath * (breath - 0.5);
     this._paint(trip ? this._roomFor(Math.max(trip.d, size)) : size, ((trip ? trip.d : diameter) / 2) * swell, breath, now);
 
     const settled =
