@@ -1,0 +1,45 @@
+{
+  "name": "proof-orb",
+  "version": "0.1.0",
+  "description": "A small breathing orb that shows whether an AI answer has been verified. One web component, no dependencies.",
+  "keywords": [
+    "web-component",
+    "custom-element",
+    "ai",
+    "chat-ui",
+    "status-indicator",
+    "loading",
+    "streaming",
+    "verification",
+    "webgl"
+  ],
+  "license": "MIT",
+  "author": "yabooung",
+  "homepage": "https://yabooung.github.io/proof-orb/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yabooung/proof-orb.git"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/proof-orb.d.ts",
+      "default": "./src/proof-orb.js"
+    },
+    "./flow": {
+      "types": "./src/flow.d.ts",
+      "default": "./src/flow.js"
+    }
+  },
+  "types": "./src/proof-orb.d.ts",
+  "files": [
+    "src"
+  ],
+  "sideEffects": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
