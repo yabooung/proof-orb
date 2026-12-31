@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.5.0
+
+### Added
+- `alive` attribute and property: a `verified` orb keeps a slow, shallow breath, for widgets that are always on screen. Off by default. Has no effect below 12px, and `error` still does not move.
+
 ## 0.4.0
 
 ### Fixed
