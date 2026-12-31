@@ -76,6 +76,7 @@ export class AnswerFlow {
   _reset() {
     this._cancel();
     this._checks = [];
+    this._marks = new Map(); // confirmed passages not fully marked yet, and how far each one is
     this._last = null;
     this._stop = null;
   }
@@ -165,6 +166,7 @@ export class AnswerFlow {
       this.orb.moveTo(citation, { place: 'under', size: 13, speed: 15, along });
     };
     this._checks.push(ok);
+    if (ok && highlight) this._marks.set(highlight, 0);
     slide(0);
     if (!calm()) await wait(560, signal);
     if (run !== this._run) return;
@@ -172,10 +174,7 @@ export class AnswerFlow {
     const paint = (k) => {
       if (run !== this._run) return;
       slide(ok ? k : 0.45 * k);
-      if (ok && highlight) {
-        const mark = this.mark ?? this.orb.tint;
-        highlight.style.background = `linear-gradient(${mark},${mark}) no-repeat 0 0 / ${k * 100}% 100%`;
-      }
+      if (ok && highlight) this._markTo(highlight, k);
     };
     if (calm()) paint(1);
     else await tween(ok ? 840 : 600, paint, signal);
@@ -187,12 +186,24 @@ export class AnswerFlow {
     if (!calm()) await wait(500, signal);
   }
 
+  _markTo(highlight, k) {
+    const mark = this.mark ?? this.orb.tint;
+    highlight.style.background = `linear-gradient(${mark},${mark}) no-repeat 0 0 / ${k * 100}% 100%`;
+    if (k < 1) this._marks.set(highlight, k);
+    else this._marks.delete(highlight);
+  }
+
   /**
    * End the answer. Returns 'verified' only if at least one citation was checked and
-   * all were confirmed. Then the orb becomes the last full stop.
+   * all were confirmed. Then the orb becomes the last full stop. A check() still running
+   * is cut short, but its confirmed passage is marked to the end.
    */
   finish(texts = {}) {
     this._cancel();
+    for (const [el, from] of this._marks) {
+      if (calm()) this._markTo(el, 1);
+      else tween(400, (k) => this._markTo(el, from + (1 - from) * k), this._abort.signal);
+    }
     const state = verdict(this._checks);
     this.orb.state = state;
     this.say(texts[state]);

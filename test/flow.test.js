@@ -147,3 +147,60 @@ test('AnswerFlow lifecycle, full-stop idempotency, and immediate cancellation', 
     else globalThis.document = savedDoc;
   }
 });
+
+test('finish() marks a confirmed passage to the end, even when called twice or mid-check', async () => {
+  const savedDoc = globalThis.document;
+  const savedFrame = globalThis.requestAnimationFrame;
+  const savedCancel = globalThis.cancelAnimationFrame;
+  globalThis.document = { createElement: () => makeNode() };
+  globalThis.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 8);
+  globalThis.cancelAnimationFrame = clearTimeout;
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  const width = (el) => Number(/([\d.]+)% 100%/.exec(el.style.background ?? '')?.[1] ?? 0);
+
+  try {
+    const { flow } = makeFlowEnv();
+    const part = makeNode();
+    flow.start();
+    flow.write('Yes.');
+    const pending = flow.check(makeNode('[1]'), { confirmed: true, highlight: part });
+    await wait(900); // past the slide, partway through marking
+    assert.ok(width(part) > 0 && width(part) < 100, `was ${width(part)}`);
+    flow.finish();
+    await pending;
+    await wait(100);
+    const before = width(part);
+    flow.finish(); // again, while the mark is still being completed
+    await wait(20);
+    assert.ok(width(part) >= before, 'the mark never moves back');
+    await wait(480);
+    assert.equal(width(part), 100);
+
+    // Before marking has begun. An unconfirmed passage is never marked.
+    const early = makeNode();
+    const unconfirmed = makeNode();
+    flow.start();
+    flow.write('Maybe.');
+    flow.check(makeNode('[1]'), { confirmed: true, highlight: early });
+    flow.check(makeNode('[2]'), { confirmed: false, highlight: unconfirmed });
+    assert.equal(flow.finish(), 'warning');
+    await wait(480);
+    assert.equal(width(early), 100);
+    assert.equal(unconfirmed.style.background, undefined);
+
+    // A new answer does not go on marking the old one.
+    const old = makeNode();
+    flow.start();
+    flow.write('Old.');
+    flow.check(makeNode('[1]'), { confirmed: true, highlight: old });
+    flow.start();
+    flow.finish();
+    await wait(480);
+    assert.equal(old.style.background, undefined);
+  } finally {
+    for (const [name, saved] of [['document', savedDoc], ['requestAnimationFrame', savedFrame], ['cancelAnimationFrame', savedCancel]]) {
+      if (saved === undefined) delete globalThis[name];
+      else globalThis[name] = saved;
+    }
+  }
+});
