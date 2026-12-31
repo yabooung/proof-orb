@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.4.0
 
 ### Fixed
 - `ProofOrb.moveTo()` now falls back to `getBoundingClientRect().height` when targeting inline elements whose `clientHeight` is `0`.
