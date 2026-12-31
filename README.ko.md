@@ -50,7 +50,8 @@ import 'proof-orb';
 |---|---|
 | `progress` | 지금까지 확인한 근거의 비율(0~1). `working`에서만 씁니다 |
 | `quiet` | 숨을 작게 쉽니다. 읽고 있는 글 옆에 둘 때 씁니다 |
-| `label` | 화면 낭독기가 읽을 글. 기본값은 짧은 영어이니 한국어 화면에서는 지정해 주세요 |
+| `label` | 화면 낭독기가 읽을 글. 기본값은 짧은 영어이니 한국어 화면에서는 `defineLabels()`로 한 번에 바꾸거나 속성으로 지정해 주세요 |
+| `theme` | 색 조합 이름(`mint`, `forest`, `violet`, `graphite` 또는 `defineTheme()`로 추가한 이름) |
 
 `orb.pulse()`를 부르면 크기는 그대로인 채 표면이 잠깐 빠르게 흐릅니다. 근거를 찾았을 때 부르면 됩니다. `progress`가 오르거나 `verified`가 될 때는 저절로 그렇게 합니다.
 
@@ -75,7 +76,7 @@ defineTheme('brand', { working: '#5B4BD6', verified: '#19B88A' });
 - 정할 수 있는 색은 `idle`, `working`, `verified`, `warning`, `error`입니다. 빼놓은 것은 `mint`의 색을 씁니다.
 - 직접 다듬고 싶으면 어두운 쪽부터 밝은 쪽까지 네 색을 줍니다. 예: `idle: ['#A89A78', '#D2C7AB', '#EFE9DA', '#FFFFFF']`
 - 같은 이름으로 다시 정하면 바뀌고, 화면에 있는 구슬도 바로 바뀝니다.
-- 구슬 하나만 바꾸려면 `orb.palettes = { working: '#5B4BD6' }`로 합니다.
+- 구슬 하나만 바꾸려면 `orb.palettes = { working: '#5B4BD6' }`로 합니다(`null`을 넣으면 원래 테마로 돌아갑니다).
 
 두 상태가 비슷해 보이면 `defineTheme`이 경고합니다. 빨강과 초록을 구분하기 어려운 사람에게 비슷해 보이는 경우도 봅니다. 뚜렷한 실수는 잡아 주지만 눈으로도 확인해 주세요.
 
@@ -89,7 +90,7 @@ import { AnswerFlow } from 'proof-orb/flow';
 const flow = new AnswerFlow({ orb, home, answer, status });
 
 flow.start('찾는 중입니다');            // 파랑, 상태 글 옆
-flow.found('2건을 찾았습니다');         // 한 번 커졌다 돌아옴
+flow.found('2건을 찾았습니다');         // 표면이 잠깐 빠르게 흐름
 flow.write('한 번 연장할 수 있습니다 '); // 새 단어만 서서히 나타나고 구슬이 따라감
 flow.write(citation);                   // [1] 같은 인용 요소
 flow.write('.');

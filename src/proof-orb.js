@@ -48,7 +48,7 @@ export function targetFor(state, progress = 0, diameter = 28, quiet = false) {
     case 'waiting':
       return { ...base, palette: 'working' };
     case 'verified':
-      return { ...base, level: 1, breath: 0, lift: diameter < 12 ? 0 : 0.5 };
+      return { ...base, level: 1, breath: 0, flow: diameter < 12 ? 0 : 1, lift: diameter < 12 ? 0 : 0.5 };
     case 'warning':
       return { ...base, breath: 0.12, hole: 1 };
     case 'error':
@@ -104,6 +104,9 @@ export function shadesOf(hex) {
 const PALETTE_NAMES = ['idle', 'working', 'verified', 'warning', 'error'];
 
 function parsePalettes(palettes) {
+  if (!palettes || typeof palettes !== 'object' || Array.isArray(palettes)) {
+    throw new TypeError('proof-orb: expected an object of palettes');
+  }
   return Object.fromEntries(
     Object.entries(palettes).map(([name, colours]) => {
       if (!PALETTE_NAMES.includes(name)) throw new TypeError(`proof-orb: unknown palette "${name}"`);
@@ -119,9 +122,26 @@ function parsePalettes(palettes) {
 const live = new Set(); // orbs that are on the page
 const themes = new Map();
 const DEFAULT_THEME = 'mint';
+const defaultLabels = { ...STATES };
 
 /** Names of the themes that can be used now, your own included. */
 export const themeNames = () => [...themes.keys()];
+
+/**
+ * Override the default screen-reader labels used when no `label` attribute is set.
+ * Useful for localising the orb without repeating `label` on every state change.
+ */
+export function defineLabels(labels) {
+  if (!labels || typeof labels !== 'object' || Array.isArray(labels)) {
+    throw new TypeError('proof-orb: expected an object of labels');
+  }
+  for (const [state, text] of Object.entries(labels)) {
+    if (!Object.hasOwn(STATES, state)) throw new TypeError(`proof-orb: unknown state "${state}"`);
+    if (typeof text !== 'string') throw new TypeError(`proof-orb: label for "${state}" must be a string`);
+    defaultLabels[state] = text;
+  }
+  for (const orb of live) orb._describe();
+}
 
 /**
  * Add a colour theme, or replace one. Each palette is one colour, or four from the
@@ -132,43 +152,71 @@ export const themeNames = () => [...themes.keys()];
  * Returns the problems found by checkTheme() and prints them as warnings.
  */
 export function defineTheme(name, palettes) {
+  if (typeof name !== 'string' || !name.trim()) {
+    throw new TypeError('proof-orb: theme name must be a non-empty string');
+  }
   const parsed = parsePalettes(palettes);
-  const problems = checkTheme(palettes);
+  const problems = checkParsed(parsed);
   for (const p of problems) console.warn(`proof-orb: theme "${name}": ${p}`);
   themes.set(name, { ...themes.get(DEFAULT_THEME), ...parsed });
   for (const orb of live) orb._recolour();
   return problems;
 }
 
-// How green-blind eyes (the most common kind of colour blindness) see linear RGB. Machado et al., 2009.
+// How red-green colour-blind eyes see linear RGB (deuteranopia & protanopia). Machado et al., 2009.
 const greenBlind = ([r, g, b]) => [
   0.367322 * r + 0.860646 * g - 0.227968 * b,
   0.280085 * r + 0.672501 * g + 0.047413 * b,
   -0.01182 * r + 0.04294 * g + 0.968881 * b,
 ].map((v) => Math.max(0, v));
 
+const redBlind = ([r, g, b]) => [
+  0.152286 * r + 1.052583 * g - 0.204868 * b,
+  0.114503 * r + 0.786281 * g + 0.099216 * b,
+  -0.003882 * r - 0.048116 * g + 1.051998 * b,
+].map((v) => Math.max(0, v));
+
 /** Colours closer than this are hard to tell apart on a small orb. */
 const TOO_CLOSE = 0.1;
 
-/**
- * Find states that could be mistaken for each other. Returns a list of sentences,
- * empty when all is well. Warning is hollow, so it is compared in full colour only.
- */
-export function checkTheme(palettes) {
-  const all = { ...themes.get(DEFAULT_THEME), ...parsePalettes(palettes) };
+const CHECK_PAIRS = [
+  ['idle', 'verified'],
+  ['idle', 'error'],
+  ['idle', 'warning'],
+  ['working', 'verified'],
+  ['error', 'verified'],
+  ['warning', 'verified'],
+  ['error', 'warning'],
+  ['error', 'working'],
+  ['warning', 'working'],
+];
+
+function checkParsed(parsed) {
+  const all = { ...themes.get(DEFAULT_THEME), ...parsed };
   const middle = (name, see = (c) => c) => {
     const labs = [1, 2].map((i) => linearToLab(see(all[name][i].map(toLinear))));
     return labs[0].map((v, i) => (v + labs[1][i]) / 2);
   };
   const apart = (a, b, see) => Math.hypot(...middle(a, see).map((v, i) => v - middle(b, see)[i]));
   const problems = [];
-  for (const [a, b] of [['idle', 'verified'], ['working', 'verified'], ['error', 'verified'], ['warning', 'verified'], ['error', 'warning'], ['error', 'working'], ['warning', 'working']]) {
+  for (const [a, b] of CHECK_PAIRS) {
     if (apart(a, b) < TOO_CLOSE) problems.push(`"${a}" and "${b}" look alike.`);
-    else if (a !== 'warning' && b !== 'warning' && apart(a, b, greenBlind) < TOO_CLOSE) {
+    else if (
+      a !== 'warning' && b !== 'warning' &&
+      (apart(a, b, greenBlind) < TOO_CLOSE || apart(a, b, redBlind) < TOO_CLOSE)
+    ) {
       problems.push(`"${a}" and "${b}" look alike to people who cannot tell red from green.`);
     }
   }
   return problems;
+}
+
+/**
+ * Find states that could be mistaken for each other. Returns a list of sentences,
+ * empty when all is well. Warning is hollow, so it is compared in full colour only.
+ */
+export function checkTheme(palettes) {
+  return checkParsed(parsePalettes(palettes));
 }
 
 // Idle is pale on purpose: an orb that claims nothing must not look verified.
@@ -181,7 +229,7 @@ themes.set(DEFAULT_THEME, parsePalettes({
 }));
 defineTheme('forest', { idle: ['#A89A78', '#D2C7AB', '#EFE9DA', '#FFFFFF'], working: '#3F6F9E', verified: '#35A873', error: '#B83227' });
 defineTheme('violet', { idle: ['#9C8AD8', '#C4B6F0', '#E6DEFF', '#FFFFFF'], working: '#6B3FD4', verified: '#4FC06A' });
-defineTheme('graphite', { idle: ['#9AA3B0', '#C5CCD6', '#E6EAF0', '#FFFFFF'], working: '#566173', verified: '#1FC492' });
+defineTheme('graphite', { idle: ['#9AA3B0', '#C5CCD6', '#E6EAF0', '#FFFFFF'], working: '#566173', verified: '#17B586' });
 
 /* ── Drawing ─────────────────────────────────────────────────────────────── */
 
@@ -222,15 +270,27 @@ void main() {
 const MAX_SIDE = 512;
 let renderer;
 
+function packPalette(out, colours) {
+  for (let i = 0; i < 4; i++) {
+    out[i * 3] = colours[i][0];
+    out[i * 3 + 1] = colours[i][1];
+    out[i * 3 + 2] = colours[i][2];
+  }
+  return out;
+}
+
 function createRenderer() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
-  const gl = canvas.getContext('webgl', { premultipliedAlpha: true, preserveDrawingBuffer: true });
+  const gl = canvas.getContext('webgl', { premultipliedAlpha: true });
   if (!gl) return { paint: null };
   const self = { paint: null };
+  const baseBuf = new Float32Array(12);
+  const doneBuf = new Float32Array(12);
 
   const build = () => {
     const program = gl.createProgram();
+    const shaders = [];
     for (const [type, source] of [
       [gl.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0, 1); }'],
       [gl.FRAGMENT_SHADER, FRAGMENT],
@@ -239,9 +299,14 @@ function createRenderer() {
       gl.shaderSource(shader, source);
       gl.compileShader(shader);
       gl.attachShader(program, shader);
+      shaders.push(shader);
     }
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+    for (const shader of shaders) gl.deleteShader(shader);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      gl.deleteProgram(program);
+      return null;
+    }
     gl.useProgram(program);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -265,8 +330,8 @@ function createRenderer() {
       gl.uniform1f(u.time, look.time);
       gl.uniform1f(u.detail, clamp((r - 5) / 14));
       gl.uniform1f(u.level, look.level);
-      gl.uniform3fv(u.base, look.base.flat());
-      gl.uniform3fv(u.done, look.done.flat());
+      gl.uniform3fv(u.base, packPalette(baseBuf, look.base));
+      gl.uniform3fv(u.done, packPalette(doneBuf, look.done));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       const half = (n * r) / R;
       ctx.drawImage(canvas, 0, side - 2 * n, 2 * n, 2 * n, -half, -half, 2 * half, 2 * half);
@@ -313,10 +378,12 @@ function paintPlain(ctx, r, look) {
 
 let running = false;
 let last = 0;
+let sharedReady = false;
 let calmQuery;
 let sight;
+let probeCtx;
 
-const isCalm = () => calmQuery.matches;
+const isCalm = () => Boolean(calmQuery?.matches);
 
 function loop(now) {
   const dt = clamp((now - last) / 1000, 0.001, 0.034);
@@ -328,31 +395,43 @@ function loop(now) {
 }
 
 function wake() {
-  if (running) return;
+  if (running || typeof requestAnimationFrame !== 'function') return;
   running = true;
   last = performance.now();
   requestAnimationFrame(loop);
 }
 
 function wakeAll() {
-  for (const orb of live) orb._wake();
+  for (const orb of live) {
+    orb._darkAt = 0;
+    orb._wake();
+  }
 }
 
 function setupShared() {
-  if (sight) return;
+  if (sharedReady) return;
+  sharedReady = true;
   renderer = createRenderer();
-  calmQuery = matchMedia('(prefers-reduced-motion: reduce)');
-  calmQuery.addEventListener('change', wakeAll);
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', wakeAll);
-  sight = new IntersectionObserver((entries) => {
-    for (const e of entries) {
-      for (const orb of live) {
-        if (orb._watched !== e.target) continue;
-        orb._seen = e.isIntersecting;
-        orb._wake();
+  calmQuery = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  calmQuery?.addEventListener?.('change', wakeAll);
+  globalThis.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change', wakeAll);
+  if (typeof globalThis.addEventListener === 'function') {
+    globalThis.addEventListener('scroll', () => {
+      for (const orb of live) if (orb._trip && !orb._awake) orb._wake();
+    }, { capture: true, passive: true });
+    globalThis.addEventListener('resize', wakeAll, { passive: true });
+  }
+  if (globalThis.IntersectionObserver) {
+    sight = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        for (const orb of live) {
+          if (orb._watched !== e.target) continue;
+          orb._seen = e.isIntersecting;
+          orb._wake();
+        }
       }
-    }
-  }, { rootMargin: '40px' });
+    }, { rootMargin: '40px' });
+  }
 }
 
 /**
@@ -388,6 +467,8 @@ export function pointFor(box, { place = 'center', gap = 12, along = 0.5 } = {}) 
 /* ── The element ─────────────────────────────────────────────────────────── */
 
 const ROOM = 2.2; // the canvas is larger than the element so the shadow is not cut off
+const TRIP_STYLE_KEYS = ['position', 'left', 'top', 'width', 'height', 'margin', 'pointer-events', 'transform'];
+const RGB_RE = /^rgba?\(\s*(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)/;
 let sheet;
 const Base = globalThis.HTMLElement ?? class {}; // lets servers import this file
 
@@ -398,16 +479,16 @@ export class ProofOrb extends Base {
     super();
     this._internals = this.attachInternals?.();
     const root = this.attachShadow({ mode: 'open' });
-    if (!sheet) {
+    if (!sheet && globalThis.CSSStyleSheet) {
       sheet = new CSSStyleSheet(); // unlike a <style> tag, allowed under a strict content security policy
       sheet.replaceSync(`
         :host{display:inline-block;position:relative;width:28px;height:28px;vertical-align:middle;flex:none}
         :host([hidden]){display:none}
         canvas{position:absolute;left:50%;top:50%;width:${ROOM * 100}%;height:${ROOM * 100}%;transform:translate(-50%,-50%);pointer-events:none}`);
     }
-    root.adoptedStyleSheets = [sheet];
+    if (sheet && 'adoptedStyleSheets' in root) root.adoptedStyleSheets = [sheet];
     this._canvas = root.appendChild(document.createElement('canvas'));
-    this._ctx = this._canvas.getContext('2d');
+    this._ctx = this._canvas.getContext?.('2d') ?? null;
     this._own = {}; // palettes set on this orb only
     this._palettes = null; // worked out from the theme when needed
     this._seen = false;
@@ -417,7 +498,10 @@ export class ProofOrb extends Base {
     this._time = 4;
     this._pulse = 0;
     this._trip = null; // set while moveTo() is in charge of the position
+    this._savedStyle = null; // user inline styles saved before moveTo() overrides them
     this._watched = null;
+    this._dark = false;
+    this._darkAt = 0;
   }
 
   /** One of the keys of STATES. */
@@ -445,9 +529,9 @@ export class ProofOrb extends Base {
     this.toggleAttribute('quiet', !!v);
   }
 
-  /** Text for screen readers. Defaults to the English text in STATES. */
+  /** Text for screen readers. Defaults to the text in STATES (or defineLabels). */
   get label() {
-    return this.getAttribute('label') ?? STATES[this.state];
+    return this.getAttribute('label') ?? defaultLabels[this.state];
   }
   set label(v) {
     this.setAttribute('label', v);
@@ -461,9 +545,9 @@ export class ProofOrb extends Base {
     this.setAttribute('theme', v);
   }
 
-  /** Change some colours of this orb only: orb.palettes = { working: '#5B4BD6' } */
+  /** Change some colours of this orb only: orb.palettes = { working: '#5B4BD6' }. Pass null to clear. */
   set palettes(v) {
-    this._own = parsePalettes(v);
+    this._own = v == null ? {} : parsePalettes(v);
     this._recolour();
   }
 
@@ -507,16 +591,24 @@ export class ProofOrb extends Base {
     if (!target) {
       this._trip = null;
       this._now = null;
-      for (const k of ['position', 'left', 'top', 'width', 'height', 'margin', 'pointer-events', 'transform']) {
-        this.style.removeProperty(k);
+      const saved = this._savedStyle;
+      this._savedStyle = null;
+      for (const k of TRIP_STYLE_KEYS) {
+        const prev = saved?.[k];
+        if (prev?.[0]) this.style.setProperty(k, prev[0], prev[1]);
+        else this.style.removeProperty(k);
       }
       this._canvas.style.width = this._canvas.style.height = '';
       this._watch();
+      this._wake();
       return;
     }
     let trip = this._trip;
     if (!trip) {
       const from = this.getBoundingClientRect();
+      this._savedStyle = Object.fromEntries(
+        TRIP_STYLE_KEYS.map((k) => [k, [this.style.getPropertyValue(k), this.style.getPropertyPriority(k)]]),
+      );
       trip = this._trip = { tx: 0, ty: 0, lean: [0, 0], fresh: !this._now };
       Object.assign(this.style, { position: 'absolute', left: '0', top: '0', width: '1px', height: '1px', margin: '0', pointerEvents: 'none', transform: 'none' });
       const zero = this.getBoundingClientRect();
@@ -526,14 +618,16 @@ export class ProofOrb extends Base {
       });
       this._watch();
     }
-    Object.assign(trip, { target, place, size: size ?? target.clientHeight, gap, along, speed, jump });
+    const autoSize = size ?? (target.clientHeight || target.getBoundingClientRect().height);
+    Object.assign(trip, { target, place, size: autoSize, gap, along, speed, jump });
     this._wake();
   }
 
   connectedCallback() {
     setupShared();
     live.add(this);
-    this._resize ??= new ResizeObserver(() => this._wake());
+    this._resize ??= globalThis.ResizeObserver ? new ResizeObserver(() => this._wake()) : null;
+    this._darkAt = 0;
     this._watch();
     this._describe();
   }
@@ -543,6 +637,7 @@ export class ProofOrb extends Base {
     this._unwatch();
     this._seen = this._awake = false;
     this._now = null;
+    if (this._trip) this._trip.fresh = true;
   }
 
   /** Watch the orb itself, or the whole stage while it travels. */
@@ -552,9 +647,14 @@ export class ProofOrb extends Base {
     if (what === this._watched) return;
     this._unwatch();
     this._watched = what;
-    sight.unobserve(what); // observing again makes the browser report at once
-    sight.observe(what);
-    this._resize.observe(what);
+    if (sight) {
+      sight.unobserve(what); // observing again makes the browser report at once
+      sight.observe(what);
+    } else {
+      this._seen = true;
+      this._wake();
+    }
+    this._resize?.observe(what);
   }
 
   _unwatch() {
@@ -594,16 +694,21 @@ export class ProofOrb extends Base {
     const size = trip ? trip.size : Math.min(this.clientWidth, this.clientHeight);
     if (!this._seen || size < 2 || (trip && !trip.target.isConnected)) return (this._awake = false);
 
+    // Read computed text colour before _travel() writes style.transform to avoid layout thrashing.
+    const dark = this._onDark();
     const calm = isCalm();
     const diameter = trip ? size : size * 0.86;
     const goal = targetFor(this.state, this.progress, diameter, this.quiet);
     const moving = trip && this._travel(trip, dt, calm, goal);
     const colours = this._colours()[goal.palette];
     const jump = calm || !this._now;
-    const now = (this._now ??= { ...goal, base: colours });
+    const now = (this._now ??= { ...goal, base: colours.map((c) => [...c]) });
     const ease = (rate) => (jump ? 1 : clamp(dt * rate));
 
-    now.base = now.base.map((c, i) => c.map((v, j) => mix(v, colours[i][j], ease(5))));
+    const kBase = ease(5);
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 3; j++) now.base[i][j] = mix(now.base[i][j], colours[i][j], kBase);
+    }
     for (const [key, rate] of [['level', 4], ['breath', 1.2], ['seconds', 1.2], ['flow', 2.5], ['hole', 7], ['lift', 5]]) {
       now[key] = mix(now[key], goal[key], ease(rate));
     }
@@ -614,7 +719,7 @@ export class ProofOrb extends Base {
     }
     const breath = calm ? 0.5 : breathAt(this._phase);
     const swell = 1 + now.breath * (breath - 0.5);
-    this._paint(trip ? this._roomFor(Math.max(trip.d, size)) : size, ((trip ? trip.d : diameter) / 2) * swell, breath, now);
+    this._paint(trip ? this._roomFor(Math.max(trip.d, size)) : size, ((trip ? trip.d : diameter) / 2) * swell, breath, now, dark);
 
     const settled =
       this._pulse < 0.004 &&
@@ -661,9 +766,10 @@ export class ProofOrb extends Base {
     return room;
   }
 
-  _paint(size, r, breath, now) {
-    if (r < 0.4) r = 0;
+  _paint(size, r, breath, now, dark) {
     const ctx = this._ctx;
+    if (!ctx) return;
+    if (r < 0.4) r = 0;
     const dpr = clamp(globalThis.devicePixelRatio || 1, 2, 3);
     const side = Math.round(size * ROOM * dpr);
     if (this._canvas.width !== side) this._canvas.width = this._canvas.height = side;
@@ -673,7 +779,6 @@ export class ProofOrb extends Base {
     ctx.translate((size * ROOM) / 2, (size * ROOM) / 2);
 
     // A shadow below on light pages, a glow around it on dark ones.
-    const dark = this._onDark();
     const strength = now.lift * (0.8 + 0.4 * breath);
     const tint = now.base[1].map((v, i) => mix(v, this._colours().verified[1][i], now.level) * (dark ? 1 : 0.75));
     const drop = dark ? 0 : r * 0.42;
@@ -708,17 +813,30 @@ export class ProofOrb extends Base {
     }
   }
 
-  /** Light text means a dark page. */
+  /** Light text means a dark page. Checked at most twice a second to avoid per-frame style flushes. */
   _onDark() {
-    const colour = getComputedStyle(this).color;
-    if (colour !== this._colour) {
-      this._colour = colour;
-      const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-      probe.fillStyle = colour;
-      probe.fillRect(0, 0, 1, 1);
-      const [r, gr, b] = probe.getImageData(0, 0, 1, 1).data;
-      this._dark = 0.3 * r + 0.59 * gr + 0.11 * b > 128;
+    const now = performance.now();
+    if (this._darkAt && now - this._darkAt < 500) return this._dark;
+    this._darkAt = now;
+    const colour = globalThis.getComputedStyle?.(this)?.color;
+    if (!colour || colour === this._colour) return this._dark;
+    this._colour = colour;
+    const m = RGB_RE.exec(colour);
+    if (m) {
+      this._dark = 0.3 * Number(m[1]) + 0.59 * Number(m[2]) + 0.11 * Number(m[3]) > 128;
+      return this._dark;
     }
+    if (!probeCtx) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 1;
+      probeCtx = c.getContext?.('2d', { willReadFrequently: true }) ?? null;
+    }
+    if (!probeCtx) return this._dark;
+    probeCtx.clearRect(0, 0, 1, 1);
+    probeCtx.fillStyle = colour;
+    probeCtx.fillRect(0, 0, 1, 1);
+    const [r, gr, b] = probeCtx.getImageData(0, 0, 1, 1).data;
+    this._dark = 0.3 * r + 0.59 * gr + 0.11 * b > 128;
     return this._dark;
   }
 }

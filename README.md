@@ -50,7 +50,8 @@ Or copy [`src/proof-orb.js`](src/proof-orb.js), and [`src/flow.js`](src/flow.js)
 |---|---|
 | `progress` | Share of sources confirmed so far, 0 to 1. Used only while `working` |
 | `quiet` | Breathes less, for use beside text being read |
-| `label` | Text for screen readers. The default is short and in English |
+| `label` | Text for screen readers. Defaults to `STATES` (override globally with `defineLabels()`) |
+| `theme` | Colour theme name (`mint`, `forest`, `violet`, `graphite`, or one added with `defineTheme()`) |
 
 `orb.pulse()` stirs its surface for a moment without changing its size. Call it when a source is found. Raising `progress` and reaching `verified` do this on their own.
 
@@ -143,7 +144,7 @@ defineTheme('brand', { working: '#5B4BD6', verified: '#19B88A' });
 - The palettes are `idle`, `working`, `verified`, `warning` and `error`. The ones you leave out come from `mint`.
 - For full control, give four colours from the shaded side to the lit side: `idle: ['#A89A78', '#D2C7AB', '#EFE9DA', '#FFFFFF']`.
 - Defining a name again replaces it, and orbs on the page change at once.
-- To change one orb only, set `orb.palettes = { working: '#5B4BD6' }`.
+- To change one orb only, set `orb.palettes = { working: '#5B4BD6' }` (or `null` to clear).
 
 `defineTheme` prints a warning, and returns it, when two states look alike, also as seen by people who cannot tell red from green. `checkTheme(palettes)` runs the same check without adding the theme. It catches clear mistakes, but look at the result yourself as well.
 
@@ -155,12 +156,13 @@ For TypeScript with React 19, declare the tag once:
 
 ```ts
 import type { DetailedHTMLProps, HTMLAttributes } from 'react';
+import type { OrbState } from 'proof-orb';
 
 declare module 'react' {
   namespace JSX {
     interface IntrinsicElements {
       'proof-orb': DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLElement> & {
-        state?: string; progress?: number | string; quiet?: boolean; label?: string;
+        state?: OrbState; progress?: number | string; theme?: string; quiet?: boolean; label?: string;
       };
     }
   }
@@ -181,9 +183,9 @@ These are the design decisions behind it. They are useful even if you draw your 
 
 ## Accessibility and performance
 
-- The orb is exposed as an image with a text label. It does not announce changes, so put your status text in an element with `role="status"`.
+- The orb is exposed as an image with a text label. It does not announce changes, so put your status text in an element with `role="status"`. When the orb sits right beside visible status text, add `aria-hidden="true"` to avoid duplicate announcements, or use `defineLabels({ ... })` to localise the default labels once.
 - With "reduce motion" on, it is a still picture that changes colour and place with the state, without gliding.
-- It does not draw when off screen, and stops drawing once `error` has settled.
+- It does not draw when off screen, and stops drawing once `error` (or a small full-stop `verified` dot) has settled.
 - All orbs on a page share one WebGL context. If WebGL is missing or lost, the same colours are drawn as plain gradients.
 
 ## Development

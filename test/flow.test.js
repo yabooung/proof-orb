@@ -47,3 +47,103 @@ test('easing runs from 0 to 1', () => {
 });
 
 test('can be imported on a server', () => assert.equal(typeof AnswerFlow, 'function'));
+
+function makeNode(text = '') {
+  const node = {
+    children: [],
+    style: {},
+    isConnected: true,
+    _text: text,
+    get childElementCount() {
+      return this.children.filter((c) => typeof c !== 'string').length;
+    },
+    get textContent() {
+      return this.children.length
+        ? this.children.map((c) => (typeof c === 'string' ? c : c.textContent)).join('')
+        : this._text;
+    },
+    set textContent(v) {
+      this.children = [];
+      this._text = String(v);
+    },
+    append(...items) {
+      this.children.push(...items);
+    },
+    replaceChildren(...items) {
+      this.children = [...items];
+      this._text = '';
+    },
+  };
+  return node;
+}
+
+function makeFlowEnv() {
+  const moves = [];
+  let pulses = 0;
+  const orb = {
+    state: 'idle',
+    progress: 0,
+    tint: 'rgba(82,245,204,0.38)',
+    pulse() { pulses++; },
+    moveTo(target, opts) { moves.push({ target, opts }); },
+  };
+  const home = makeNode();
+  const answer = makeNode();
+  const status = makeNode();
+  const flow = new AnswerFlow({ orb, home, answer, status });
+  return { flow, orb, home, answer, status, moves, getPulses: () => pulses };
+}
+
+test('AnswerFlow lifecycle, full-stop idempotency, and immediate cancellation', async () => {
+  const savedDoc = globalThis.document;
+  globalThis.document = { createElement: () => makeNode() };
+
+  try {
+    const { flow, orb, answer, status, moves, getPulses } = makeFlowEnv();
+
+    flow.start('Searching');
+    assert.equal(orb.state, 'working');
+    assert.equal(orb.progress, 0);
+    assert.equal(status.textContent, 'Searching');
+
+    flow.found('1 found');
+    assert.equal(getPulses(), 1);
+    assert.equal(status.textContent, '1 found');
+
+    flow.write('All good.');
+    assert.equal(answer.textContent, 'All good.');
+
+    // Cancel an in-flight check() immediately with finish()
+    const cite = makeNode('[1]');
+    const t0 = performance.now();
+    const pending = flow.check(cite, { confirmed: true, progress: 1, text: 'Checked' });
+    const firstVerdict = flow.finish({ verified: 'Done', warning: 'Check it' });
+    await pending;
+    assert.ok(performance.now() - t0 < 250, 'finish() should cancel pending check() immediately');
+    assert.equal(firstVerdict, 'verified');
+    assert.equal(orb.state, 'verified');
+    assert.equal(status.textContent, 'Done');
+    const stopMove1 = moves.at(-1);
+    assert.equal(stopMove1.opts.place, 'stop');
+    assert.equal(stopMove1.target.style.opacity, '0');
+
+    // Calling finish() again keeps the orb on the hidden stop span instead of losing the period
+    const secondVerdict = flow.finish({ verified: 'Done again' });
+    assert.equal(secondVerdict, 'verified');
+    assert.equal(moves.at(-1).opts.place, 'stop');
+    assert.equal(moves.at(-1).target, stopMove1.target);
+
+    // Calling fail() cancels an in-flight check() immediately and leaves orb in error state
+    flow.start('Again');
+    const t1 = performance.now();
+    const pending2 = flow.check(cite, { confirmed: false, text: 'Bad' });
+    flow.fail('Lost connection');
+    await pending2;
+    assert.ok(performance.now() - t1 < 250, 'fail() should cancel pending check() immediately');
+    assert.equal(orb.state, 'error');
+    assert.equal(status.textContent, 'Lost connection');
+  } finally {
+    if (savedDoc === undefined) delete globalThis.document;
+    else globalThis.document = savedDoc;
+  }
+});

@@ -7,8 +7,13 @@
  */
 import './proof-orb.js';
 
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+const calm = () => Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+const wait = (ms, signal) => new Promise((done) => {
+  if (signal?.aborted) return done();
+  const onAbort = () => { clearTimeout(id); done(); };
+  const id = setTimeout(() => { signal?.removeEventListener('abort', onAbort); done(); }, ms);
+  signal?.addEventListener('abort', onAbort, { once: true });
+});
 export const ease = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2);
 
 /** The state an answer ends in. Nothing checked, or anything missed, is never "verified". */
@@ -22,18 +27,29 @@ export function splitWords(text) {
 }
 
 /** Call step(0..1) over `ms`. Ends on time even in a background tab, where frames stop. */
-async function tween(ms, step) {
+async function tween(ms, step, signal) {
+  if (signal?.aborted) return;
   const start = performance.now();
   let ended = false;
+  let raf = 0;
+  const stop = () => {
+    ended = true;
+    if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+  };
+  signal?.addEventListener('abort', stop, { once: true });
   const frame = (now) => {
     if (ended) return;
     step(ease(Math.min(1, Math.max(0, (now - start) / ms))));
-    requestAnimationFrame(frame);
+    raf = requestAnimationFrame(frame);
   };
-  requestAnimationFrame(frame);
-  await wait(ms);
-  ended = true;
-  step(1);
+  if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(frame);
+  await wait(ms, signal);
+  signal?.removeEventListener('abort', stop);
+  if (!ended) {
+    ended = true;
+    if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+    step(1);
+  }
 }
 
 export class AnswerFlow {
@@ -47,13 +63,21 @@ export class AnswerFlow {
   constructor({ orb, home, answer, status, mark }) {
     Object.assign(this, { orb, home, answer, status, mark });
     this._run = 0;
+    this._abort = null;
     this._reset();
   }
 
+  _cancel() {
+    this._run++; // makes steps of an earlier answer stop immediately
+    this._abort?.abort();
+    this._abort = new AbortController();
+  }
+
   _reset() {
-    this._run++; // makes steps of an earlier answer stop
+    this._cancel();
     this._checks = [];
     this._last = null;
+    this._stop = null;
   }
 
   say(text) {
@@ -121,9 +145,10 @@ export class AnswerFlow {
     }
     if (!added.length) return;
     if (!calm()) {
-      added.forEach((el, i) => el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 350, delay: Math.min(i * 40, 400), fill: 'backwards' }));
+      added.forEach((el, i) => el.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 350, delay: Math.min(i * 40, 400), fill: 'backwards' }));
     }
     this._last = added.at(-1);
+    this._stop = null;
     this.orb.moveTo(this._last, { place: 'after', size: 14, speed: 55, jump: 'line' });
   }
 
@@ -134,13 +159,14 @@ export class AnswerFlow {
    */
   async check(citation, { confirmed, progress, highlight, text } = {}) {
     const run = this._run;
+    const { signal } = this._abort;
     const ok = confirmed === true; // anything unclear counts as not confirmed
     const slide = (along) => {
       this.orb.moveTo(citation, { place: 'under', size: 13, speed: 15, along });
     };
     this._checks.push(ok);
     slide(0);
-    if (!calm()) await wait(560);
+    if (!calm()) await wait(560, signal);
     if (run !== this._run) return;
 
     const paint = (k) => {
@@ -152,13 +178,13 @@ export class AnswerFlow {
       }
     };
     if (calm()) paint(1);
-    else await tween(ok ? 840 : 600, paint);
+    else await tween(ok ? 840 : 600, paint, signal);
     if (run !== this._run) return;
 
     if (!ok) this.orb.state = 'warning';
     else if (progress !== undefined) this.orb.progress = progress;
     this.say(text);
-    if (!calm()) await wait(500);
+    if (!calm()) await wait(500, signal);
   }
 
   /**
@@ -166,6 +192,7 @@ export class AnswerFlow {
    * all were confirmed. Then the orb becomes the last full stop.
    */
   finish(texts = {}) {
+    this._cancel();
     const state = verdict(this._checks);
     this.orb.state = state;
     this.say(texts[state]);
@@ -178,19 +205,21 @@ export class AnswerFlow {
 
   /** Stop where it is, for example when the connection is lost. */
   fail(text) {
-    this._run++;
+    this._cancel();
     this.orb.state = 'error';
     this.say(text);
   }
 
   /** Hide the final full stop so the orb can stand in for it. It can still be copied and read aloud. */
   _takeStop() {
+    if (this._stop?.isConnected) return this._stop;
     const m = /^(.*)([.。])$/s.exec(this._last.childElementCount ? '' : this._last.textContent);
     if (!m) return null;
     const stop = document.createElement('span');
     stop.textContent = m[2];
     stop.style.opacity = '0';
     this._last.replaceChildren(m[1], stop);
+    this._stop = stop;
     return stop;
   }
 }
