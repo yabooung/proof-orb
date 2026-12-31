@@ -38,7 +38,7 @@ export function breathAt(phase) {
  * `level` is how much of the orb shows the verified colour. While working it never
  * passes 0.6, even at progress 1: only state="verified" may look verified.
  */
-export function targetFor(state, progress = 0, diameter = 28, quiet = false) {
+export function targetFor(state, progress = 0, diameter = 28, quiet = false, alive = false) {
   const small = clamp((72 - diameter) / 48); // small orbs need a deeper breath to be seen
   const deep = quiet ? 0.12 : mix(0.15, 0.26, small);
   const base = { palette: state, level: 0, breath: deep, seconds: 5.4, flow: 1, hole: 0, lift: 1 };
@@ -48,7 +48,7 @@ export function targetFor(state, progress = 0, diameter = 28, quiet = false) {
     case 'waiting':
       return { ...base, palette: 'working' };
     case 'verified':
-      return { ...base, level: 1, breath: 0, flow: diameter < 12 ? 0 : 1, lift: diameter < 12 ? 0 : 0.5 };
+      return { ...base, level: 1, breath: alive && diameter >= 12 ? 0.09 : 0, seconds: alive ? 6 : base.seconds, flow: diameter < 12 ? 0 : 1, lift: diameter < 12 ? 0 : 0.5 };
     case 'warning':
       return { ...base, breath: 0.12, hole: 1 };
     case 'error':
@@ -473,7 +473,7 @@ let sheet;
 const Base = globalThis.HTMLElement ?? class {}; // lets servers import this file
 
 export class ProofOrb extends Base {
-  static observedAttributes = ['state', 'progress', 'theme', 'quiet', 'label'];
+  static observedAttributes = ['state', 'progress', 'theme', 'quiet', 'alive', 'label'];
 
   constructor() {
     super();
@@ -527,6 +527,14 @@ export class ProofOrb extends Base {
   }
   set quiet(v) {
     this.toggleAttribute('quiet', !!v);
+  }
+
+  /** Keep a gentle slow breath even when verified, for an always-on widget. */
+  get alive() {
+    return this.hasAttribute('alive');
+  }
+  set alive(v) {
+    this.toggleAttribute('alive', !!v);
   }
 
   /** Text for screen readers. Defaults to the text in STATES (or defineLabels). */
@@ -698,7 +706,7 @@ export class ProofOrb extends Base {
     const dark = this._onDark();
     const calm = isCalm();
     const diameter = trip ? size : size * 0.86;
-    const goal = targetFor(this.state, this.progress, diameter, this.quiet);
+    const goal = targetFor(this.state, this.progress, diameter, this.quiet, this.alive);
     const moving = trip && this._travel(trip, dt, calm, goal);
     const colours = this._colours()[goal.palette];
     const jump = calm || !this._now;

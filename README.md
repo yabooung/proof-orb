@@ -50,6 +50,7 @@ Or copy [`src/proof-orb.js`](src/proof-orb.js), and [`src/flow.js`](src/flow.js)
 |---|---|
 | `progress` | Share of sources confirmed so far, 0 to 1. Used only while `working` |
 | `quiet` | Breathes less, for use beside text being read |
+| `alive` | Keeps a gentle slow breath even when `verified`, for an always-on widget |
 | `label` | Text for screen readers. Defaults to `STATES` (override globally with `defineLabels()`) |
 | `theme` | Colour theme name (`mint`, `forest`, `violet`, `graphite`, or one added with `defineTheme()`) |
 
@@ -162,7 +163,7 @@ declare module 'react' {
   namespace JSX {
     interface IntrinsicElements {
       'proof-orb': DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLElement> & {
-        state?: OrbState; progress?: number | string; theme?: string; quiet?: boolean; label?: string;
+        state?: OrbState; progress?: number | string; theme?: string; quiet?: boolean; alive?: boolean; label?: string;
       };
     }
   }

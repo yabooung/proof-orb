@@ -50,6 +50,7 @@ import 'proof-orb';
 |---|---|
 | `progress` | 지금까지 확인한 근거의 비율(0~1). `working`에서만 씁니다 |
 | `quiet` | 숨을 작게 쉽니다. 읽고 있는 글 옆에 둘 때 씁니다 |
+| `alive` | `verified` 상태에서도 느리고 작게 숨을 쉽니다. 바탕화면 등 늘 떠 있는 위젯에 씁니다 |
 | `label` | 화면 낭독기가 읽을 글. 기본값은 짧은 영어이니 한국어 화면에서는 `defineLabels()`로 한 번에 바꾸거나 속성으로 지정해 주세요 |
 | `theme` | 색 조합 이름(`mint`, `forest`, `violet`, `graphite` 또는 `defineTheme()`로 추가한 이름) |
 

@@ -26,7 +26,7 @@ export function checkTheme(palettes: Palettes): string[];
 export function shadesOf(hex: string): RgbPalette;
 export function parseProgress(value: string | null): number;
 export function breathAt(phase: number): number;
-export function targetFor(state: string, progress?: number, diameter?: number, quiet?: boolean): OrbTarget;
+export function targetFor(state: string, progress?: number, diameter?: number, quiet?: boolean, alive?: boolean): OrbTarget;
 export function parseHex(hex: string): RgbTuple;
 
 export interface MoveOptions {
@@ -47,6 +47,7 @@ export class ProofOrb extends HTMLElement {
   state: OrbState;
   progress: number;
   quiet: boolean;
+  alive: boolean;
   label: string;
   /** 'mint', 'forest', 'violet', 'graphite', or a name given to defineTheme(). */
   theme: string;

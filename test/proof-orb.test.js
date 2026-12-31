@@ -42,8 +42,11 @@ test('small orbs breathe deeper, quiet ones shallower', () => {
 test('micro verified dots settle completely to save GPU work', () => {
   assert.equal(targetFor('verified', 0, 8).flow, 0);
   assert.equal(targetFor('verified', 0, 8).lift, 0);
+  assert.equal(targetFor('verified', 0, 8, false, true).breath, 0);
   assert.equal(targetFor('verified', 0, 28).flow, 1);
+  assert.equal(targetFor('verified', 0, 28).breath, 0);
   assert.equal(targetFor('verified', 0, 28).lift, 0.5);
+  assert.ok(targetFor('verified', 0, 28, false, true).breath > 0);
 });
 
 test('a breath is one even wave with no jump and no rest', () => {
