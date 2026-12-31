@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.5.1
 
 ### Fixed
 - `AnswerFlow.finish()` called during a `check()` now marks the confirmed passage to the end, instead of leaving the highlight partly drawn (since 0.4.0).
